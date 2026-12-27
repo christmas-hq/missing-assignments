@@ -1,0 +1,13 @@
+.git
+.github
+.env
+.rspec
+.rubocop.yml
+config.yml
+config/
+data/
+spec/
+vendor/
+README.md
+docker-compose.yml
+*.log

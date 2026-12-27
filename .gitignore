@@ -1,0 +1,9 @@
+.env
+config.yml
+config/config.yml
+data/
+vendor/bundle/
+.bundle/
+coverage/
+*.log
+.DS_Store

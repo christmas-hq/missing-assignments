@@ -1,0 +1,42 @@
+# Canvas Gradebook Report configuration
+# Copy to config/config.yml on your NAS (or ./config.yml locally).
+
+canvas:
+  # Base URL of your district's Canvas portal (no trailing slash)
+  url: "https://yourdistrict.instructure.com"
+
+  # Default numeric scores that should be flagged (in addition to Canvas 'Missing' items).
+  # Excused assignments and 0-point/ungraded informational items are always excluded.
+  target_scores:
+    - 0
+    - 1
+
+  # Optional list of course names (exact or /regex/) or numeric Canvas course IDs to skip.
+  # Useful for homeroom, counseling, or informational hub courses.
+  exclude_courses: []
+  #  - "Homeroom"
+  #  - "/Advisory/i"
+  #  - 123456
+
+email:
+  # Default recipient(s) for all student reports and Canvas failure alerts.
+  default_recipients:
+    - "parent@example.com"
+
+  # Optional display name/address for the From header (defaults to GMAIL_USERNAME if blank).
+  from: ""
+
+  # Optional subject prefix (default: "[Canvas]")
+  subject_prefix: "[Canvas]"
+
+students:
+  # Match each student by exact name (case-insensitive) and/or numeric Canvas observee ID.
+  # Run `bin/canvas-report check` to see the exact observee names and IDs on your account.
+  - name: "Alex Student"
+    # id: 987654                  # Optional: numeric Canvas user ID (takes precedence over name)
+    # target_scores: [0, 1]       # Optional: override canvas.target_scores for this student
+    # recipients:                 # Optional: override email.default_recipients for this student
+    #   - "parent@example.com"
+    #   - "coparent@example.com"
+    # exclude_courses:            # Optional: additional course exclusions for this student
+    #   - "Library Hub"

@@ -1,0 +1,17 @@
+services:
+  app:
+    # Replace YOUR_GITHUB_USERNAME with your GitHub username or org (lowercase)
+    image: ghcr.io/${GHCR_OWNER:-your-github-username}/missing-assignments:latest
+    container_name: canvas-gradebook-report
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      CONFIG_PATH: /config/config.yml
+    volumes:
+      - ./config/config.yml:/config/config.yml:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"

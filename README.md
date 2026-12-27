@@ -1,0 +1,122 @@
+# Canvas Gradebook Report (`missing-assignments`)
+
+A lightweight, Dockerized Ruby program for NAS deployment (e.g., UGREEN DXP2800 / UGOS Pro, `linux/amd64`) that logs into a district Canvas parent/observer portal (no Canvas API token required), audits active-grading-period course gradebooks for missing or low-score assignments, and emails clean HTML + plain-text reports via Gmail SMTP on a schedule.
+
+## Features
+
+- **No Canvas API Token Required**: Authenticates via Canvas's `/login/canvas` web session form using pure Ruby `Net::HTTP` + cookies, then queries Canvas's `/api/v1` JSON endpoints directly (handling Canvas's `while(1);` cookie-auth prefix and `Link`-header pagination).
+- **Accurate Gradebook Auditing**:
+  - Supports one or more observed students (matched by ID or name).
+  - Scopes submissions to each course's active grading period (falling back to all active-term assignments if a course does not use grading periods).
+  - Flags assignments whose numeric score matches configured `target_scores` (default `0` or `1`) **or** whose Canvas `missing` flag is `true` (even if ungraded).
+  - Automatically excludes `excused` items, unpublished assignments, and `0`-point informational items.
+  - Detects courses where the **Grades** tab is hidden/disabled and lists them separately instead of reporting them as having zero issues.
+- **Gmail SMTP Delivery**:
+  - Connects to `smtp.gmail.com:587` over STARTTLS using a Google App Password (no OAuth token volume or token expiration).
+  - Sends one email per student with clickable course Gradebook and assignment links, HTML table formatting, and a clean plain-text fallback free of Markdown/HTML syntax.
+  - Always sends on each scheduled run (including an **All Clear** summary when nothing matches).
+- **NAS-Ready Scheduling & Alerts**:
+  - Runs `supercronic` inside a slim `ruby:3.3-slim` container (`linux/amd64`) with configurable `CRON` and `TZ` and zero writable volumes required.
+  - Retries transient Canvas/SMTP errors (3x exponential backoff) and emails a concise failure alert if Canvas fails while Gmail SMTP is healthy.
+
+---
+
+## Configuration
+
+Copy the example files:
+
+```bash
+mkdir -p config
+cp config.yml.example config/config.yml
+cp .env.example .env
+```
+
+- **`config/config.yml`**: Canvas URL, default `target_scores`, optional `exclude_courses`, email recipients, and `students` list (each student can override `target_scores`, `recipients`, and `exclude_courses`).
+- **`.env`**: Secrets and runtime settings (`CANVAS_USERNAME`, `CANVAS_PASSWORD`, `GMAIL_USERNAME`, `GMAIL_APP_PASSWORD`, `CRON`, `TZ`, `GHCR_OWNER`).
+
+---
+
+## Step 1: Create a Gmail App Password
+
+Gmail SMTP requires **2-Step Verification** and a dedicated 16-character App Password:
+
+1. Open [Google Account Security](https://myaccount.google.com/security) and confirm **2-Step Verification** is turned on.
+2. Go to [App Passwords](https://myaccount.google.com/apppasswords), enter a label such as `Canvas Gradebook Report`, and click **Create**.
+3. Copy the 16-character password into `.env`:
+   ```env
+   GMAIL_USERNAME=your.account@gmail.com
+   GMAIL_APP_PASSWORD=xxxx xxxx xxxx xxxx
+   ```
+
+---
+
+## Step 2: Publish the Public GHCR Image (GitHub Actions)
+
+1. Push this repository to GitHub (branch `main`).
+2. The workflow in `.github/workflows/docker.yml` runs RSpec and RuboCop, then builds and pushes `ghcr.io/<your-github-username>/missing-assignments:latest` (`linux/amd64`).
+3. On GitHub, open **Packages → `missing-assignments` → Package settings → Change visibility → Public** so your NAS can pull the image without credentials.
+
+---
+
+## Step 3: Deploy on UGREEN DXP2800 (UGOS Pro Docker)
+
+1. Create a folder on your NAS (for example, `/volume1/docker/missing-assignments`) with:
+   ```text
+   /volume1/docker/missing-assignments/
+   ├── docker-compose.yml
+   ├── .env
+   └── config/
+       └── config.yml
+   ```
+2. Set `GHCR_OWNER` in `.env` (or replace the `image:` line in `docker-compose.yml`) with your GitHub username.
+3. Pull the image:
+   ```bash
+   docker compose pull
+   ```
+4. Verify Canvas login, observees, courses, grading periods, and Gmail SMTP authentication:
+   ```bash
+   docker compose run --rm app check
+   ```
+5. Preview the Markdown report without sending emails:
+   ```bash
+   docker compose run --rm app run --dry-run
+   ```
+6. Start the scheduled container (or import the folder as a **Project** in the UGOS Pro Docker app):
+   ```bash
+   docker compose up -d
+   ```
+
+---
+
+## CLI Reference
+
+```bash
+# Run scheduled report once now (sends email via Gmail SMTP)
+docker compose run --rm app run
+
+# Preview report in Markdown without sending email
+docker compose run --rm app run --dry-run
+
+# Run for a single configured student
+docker compose run --rm app run --student "Alex Student" --dry-run
+
+# Verify Canvas login, observees, courses, grading periods, and Gmail SMTP login
+docker compose run --rm app check
+```
+
+---
+
+## Local Development & Testing
+
+```bash
+bundle install
+bundle exec rspec
+bundle exec rubocop
+```
+
+To run locally against your `.env` and `config/config.yml`:
+
+```bash
+bundle exec bin/canvas-report check
+bundle exec bin/canvas-report run --dry-run
+```
