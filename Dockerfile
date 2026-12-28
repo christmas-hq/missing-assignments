@@ -38,7 +38,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=builder /usr/local/bin/supercronic /usr/local/bin/supercronic
 COPY --from=builder /usr/local/bundle /usr/local/bundle
-COPY --from=builder /app/.bundle /app/.bundle
 
 COPY Gemfile Gemfile.lock ./
 COPY bin ./bin
