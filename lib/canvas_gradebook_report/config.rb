@@ -7,8 +7,7 @@ module CanvasGradebookReport
   class Config
     DEFAULT_TARGET_SCORES = [0.0, 1.0].freeze
     DEFAULT_SUBJECT_PREFIX = "[Canvas]"
-    DEFAULT_SMTP_HOST = "smtp.gmail.com"
-    DEFAULT_SMTP_PORT = 587
+    DEFAULT_TOKEN_PATH = "/data/gmail_token.json"
     DEFAULT_CONFIG_PATHS = [
       "/config/config.yml",
       "config/config.yml",
@@ -20,7 +19,7 @@ module CanvasGradebookReport
     attr_reader :canvas_url, :target_scores, :exclude_courses,
                 :default_recipients, :email_from, :subject_prefix, :students,
                 :canvas_username, :canvas_password,
-                :gmail_username, :gmail_app_password, :smtp_host, :smtp_port,
+                :gmail_client_id, :gmail_client_secret, :gmail_token_path,
                 :config_path
 
     def self.load(config_path: nil, env: ENV)
@@ -71,10 +70,9 @@ module CanvasGradebookReport
       @config_path = config_path
       @canvas_username = non_empty(env["CANVAS_USERNAME"])
       @canvas_password = non_empty(env["CANVAS_PASSWORD"])
-      @gmail_username = non_empty(env["GMAIL_USERNAME"])
-      @gmail_app_password = non_empty(env["GMAIL_APP_PASSWORD"])
-      @smtp_host = non_empty(env["SMTP_HOST"]) || DEFAULT_SMTP_HOST
-      @smtp_port = parse_port(env["SMTP_PORT"])
+      @gmail_client_id = non_empty(env["GMAIL_CLIENT_ID"])
+      @gmail_client_secret = non_empty(env["GMAIL_CLIENT_SECRET"])
+      @gmail_token_path = non_empty(env["GMAIL_TOKEN_PATH"]) || DEFAULT_TOKEN_PATH
 
       parse_canvas_section(raw["canvas"])
       parse_email_section(raw["email"])
@@ -92,8 +90,8 @@ module CanvasGradebookReport
 
     def validate_gmail_credentials!
       missing = []
-      missing << "GMAIL_USERNAME" unless @gmail_username
-      missing << "GMAIL_APP_PASSWORD" unless @gmail_app_password
+      missing << "GMAIL_CLIENT_ID" unless @gmail_client_id
+      missing << "GMAIL_CLIENT_SECRET" unless @gmail_client_secret
       return if missing.empty?
 
       raise ConfigError, "Missing required Gmail environment variable(s): #{missing.join(", ")}"
@@ -178,18 +176,6 @@ module CanvasGradebookReport
 
     def normalize_recipients(values)
       Array(values).map { |v| non_empty(v) }.compact.uniq
-    end
-
-    def parse_port(value)
-      raw = non_empty(value)
-      return DEFAULT_SMTP_PORT unless raw
-
-      port = Integer(raw)
-      raise ConfigError, "SMTP_PORT must be between 1 and 65535: #{raw}" unless (1..65_535).cover?(port)
-
-      port
-    rescue ArgumentError
-      raise ConfigError, "Invalid SMTP_PORT: #{raw.inspect}"
     end
 
     def non_empty(value)

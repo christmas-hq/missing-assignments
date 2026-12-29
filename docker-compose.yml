@@ -4,12 +4,16 @@ services:
     image: ghcr.io/${GHCR_OWNER:-your-github-username}/missing-assignments:latest
     container_name: canvas-gradebook-report
     restart: unless-stopped
+    # Matches typical UGREEN UGOS Pro user/group IDs so /data/gmail_token.json is writable
+    user: "${PUID:-1000}:${PGID:-1000}"
     env_file:
       - .env
     environment:
       CONFIG_PATH: /config/config.yml
+      GMAIL_TOKEN_PATH: /data/gmail_token.json
     volumes:
       - ./config/config.yml:/config/config.yml:ro
+      - ./data:/data
     logging:
       driver: json-file
       options:

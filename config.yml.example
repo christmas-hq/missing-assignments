@@ -23,7 +23,8 @@ email:
   default_recipients:
     - "parent@example.com"
 
-  # Optional display name/address for the From header (defaults to GMAIL_USERNAME if blank).
+  # Optional display name/address for the From header (must match your authorized Gmail account).
+  # Leave blank to let Gmail use the authenticated account address.
   from: ""
 
   # Optional subject prefix (default: "[Canvas]")
