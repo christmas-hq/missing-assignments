@@ -26,8 +26,8 @@ RSpec.describe CanvasGradebookReport::CLI do
     expect(error_output.string).to include("Unknown command: bogus")
   end
 
-  it "returns exit code 1 with clear message when config file is missing" do
-    expect(cli.run(["run", "--config", "/nonexistent/config.yml"])).to eq(1)
-    expect(error_output.string).to include("Configuration file not found")
+  it "returns exit code 1 with clear message when auth-gmail lacks env credentials" do
+    expect(cli.run(["auth-gmail"])).to eq(1)
+    expect(error_output.string).to include("GMAIL_CLIENT_ID and GMAIL_CLIENT_SECRET")
   end
 end

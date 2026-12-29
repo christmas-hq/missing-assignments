@@ -33,8 +33,9 @@ RSpec.describe CanvasGradebookReport::Config do
     {
       "CANVAS_USERNAME" => "parent@example.com",
       "CANVAS_PASSWORD" => "secret",
-      "GMAIL_USERNAME" => "parent@gmail.com",
-      "GMAIL_APP_PASSWORD" => "abcd efgh ijkl mnop"
+      "GMAIL_CLIENT_ID" => "client-id",
+      "GMAIL_CLIENT_SECRET" => "client-secret",
+      "GMAIL_TOKEN_PATH" => "/tmp/gmail_token.json"
     }
   end
 
@@ -45,8 +46,7 @@ RSpec.describe CanvasGradebookReport::Config do
       expect(config.canvas_url).to eq("https://school.instructure.com")
       expect(config.target_scores).to eq([0.0, 1.0])
       expect(config.subject_prefix).to eq("[Grades]")
-      expect(config.smtp_host).to eq("smtp.gmail.com")
-      expect(config.smtp_port).to eq(587)
+      expect(config.gmail_token_path).to eq("/tmp/gmail_token.json")
     end
 
     it "inherits global defaults and applies per-student overrides" do
@@ -113,7 +113,7 @@ RSpec.describe CanvasGradebookReport::Config do
       expect { config.validate_canvas_credentials! }
         .to raise_error(CanvasGradebookReport::ConfigError, /CANVAS_USERNAME, CANVAS_PASSWORD/)
       expect { config.validate_gmail_credentials! }
-        .to raise_error(CanvasGradebookReport::ConfigError, /GMAIL_USERNAME, GMAIL_APP_PASSWORD/)
+        .to raise_error(CanvasGradebookReport::ConfigError, /GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET/)
     end
   end
 end

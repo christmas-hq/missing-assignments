@@ -14,21 +14,23 @@ RSpec.describe CanvasGradebookReport::Runner do
       env: {
         "CANVAS_USERNAME" => "parent@example.com",
         "CANVAS_PASSWORD" => "secret",
-        "GMAIL_USERNAME" => "parent@gmail.com",
-        "GMAIL_APP_PASSWORD" => "abcd efgh ijkl mnop"
+        "GMAIL_CLIENT_ID" => "cid",
+        "GMAIL_CLIENT_SECRET" => "csecret"
       }
     )
   end
 
   let(:canvas_client) { instance_double(CanvasGradebookReport::CanvasClient) }
-  let(:smtp_mailer) { instance_spy(CanvasGradebookReport::SmtpMailer) }
+  let(:gmail_auth) { instance_double(CanvasGradebookReport::GmailAuth) }
+  let(:gmail_mailer) { instance_spy(CanvasGradebookReport::GmailMailer) }
   let(:output) { StringIO.new }
   let(:error_output) { StringIO.new }
   let(:runner) do
     described_class.new(
       config: config,
       canvas_client: canvas_client,
-      smtp_mailer: smtp_mailer,
+      gmail_auth: gmail_auth,
+      gmail_mailer: gmail_mailer,
       output: output,
       error_output: error_output,
       now: -> { Time.utc(2026, 12, 27, 22, 0, 0) }
@@ -50,7 +52,7 @@ RSpec.describe CanvasGradebookReport::Runner do
     it "emails an All Clear report when no assignments are flagged" do
       runner.run(dry_run: false)
 
-      expect(smtp_mailer).to have_received(:send_email).with(
+      expect(gmail_mailer).to have_received(:send_email).with(
         to: ["parent@example.com"],
         subject: "[Canvas] Alex Student Gradebook Report — All Clear",
         html_body: include("All Clear!"),
@@ -62,7 +64,7 @@ RSpec.describe CanvasGradebookReport::Runner do
     it "prints Markdown to stdout without sending email in dry-run mode" do
       runner.run(dry_run: true)
 
-      expect(smtp_mailer).not_to have_received(:send_email)
+      expect(gmail_mailer).not_to have_received(:send_email)
       expect(output.string).to include("=== DRY RUN ===")
       expect(output.string).to include("**All Clear**")
     end
@@ -71,7 +73,7 @@ RSpec.describe CanvasGradebookReport::Runner do
       allow(canvas_client).to receive(:login!).and_raise(CanvasGradebookReport::CanvasAuthError, "Bad password")
 
       expect { runner.run(dry_run: false) }.to raise_error(CanvasGradebookReport::CanvasAuthError)
-      expect(smtp_mailer).to have_received(:send_email).with(
+      expect(gmail_mailer).to have_received(:send_email).with(
         to: ["parent@example.com"],
         subject: "[Canvas] Gradebook Report FAILED",
         html_body: include("Bad password"),
@@ -82,14 +84,13 @@ RSpec.describe CanvasGradebookReport::Runner do
   end
 
   describe "#check" do
-    it "prints Canvas observees/courses and Gmail SMTP status" do
-      allow(smtp_mailer).to receive(:verify_connection!)
-        .and_return(ok: true, detail: "Authenticated to smtp.gmail.com:587 as parent@gmail.com")
+    it "prints Canvas observees/courses and Gmail OAuth status" do
+      allow(gmail_auth).to receive(:token_status).and_return(ok: true, detail: "Valid token")
 
       expect(runner.check).to be(true)
       expect(output.string).to include("[OK] Canvas session login succeeded")
       expect(output.string).to include("Alex Student (id: 777)")
-      expect(output.string).to include("[OK] Gmail SMTP: Authenticated to smtp.gmail.com:587")
+      expect(output.string).to include("[OK] Gmail OAuth: Valid token")
     end
   end
 end

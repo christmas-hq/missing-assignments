@@ -4,7 +4,7 @@ require "logger"
 
 module CanvasGradebookReport
   class Runner
-    def initialize(config:, canvas_client: nil, smtp_mailer: nil,
+    def initialize(config:, canvas_client: nil, gmail_auth: nil, gmail_mailer: nil,
                    renderer: nil, output: $stdout, error_output: $stderr, logger: nil, now: -> { Time.now })
       @config = config
       @output = output
@@ -13,7 +13,8 @@ module CanvasGradebookReport
       @now = now
       @renderer = renderer || ReportRenderer.new(subject_prefix: config.subject_prefix)
       @canvas_client = canvas_client
-      @smtp_mailer = smtp_mailer
+      @gmail_auth = gmail_auth
+      @gmail_mailer = gmail_mailer
     end
 
     def run(dry_run: false, student_filter: nil)
@@ -56,7 +57,7 @@ module CanvasGradebookReport
           @output.puts ""
           @output.puts @renderer.render_markdown(report)
         else
-          smtp_mailer.send_email(
+          gmail_mailer.send_email(
             to: recipients,
             subject: subject,
             html_body: @renderer.render_html(report),
@@ -75,7 +76,7 @@ module CanvasGradebookReport
       return if recipients.empty?
 
       alert = @renderer.render_error_alert(error: error, canvas_url: @config.canvas_url, timestamp: @now.call)
-      smtp_mailer.send_email(
+      gmail_mailer.send_email(
         to: recipients,
         subject: alert[:subject],
         html_body: alert[:html],
@@ -138,12 +139,12 @@ module CanvasGradebookReport
 
     def check_gmail
       @config.validate_gmail_credentials!
-      status = smtp_mailer.verify_connection!
+      status = gmail_auth.token_status
       if status[:ok]
-        @output.puts "[OK] Gmail SMTP: #{status[:detail]}"
+        @output.puts "[OK] Gmail OAuth: #{status[:detail]}"
         true
       else
-        @error_output.puts "[FAIL] Gmail SMTP: #{status[:detail]}"
+        @error_output.puts "[FAIL] Gmail OAuth: #{status[:detail]}"
         false
       end
     rescue Error => e
@@ -160,13 +161,19 @@ module CanvasGradebookReport
       )
     end
 
-    def smtp_mailer
-      @smtp_mailer ||= SmtpMailer.new(
-        username: @config.gmail_username,
-        password: @config.gmail_app_password,
+    def gmail_auth
+      @gmail_auth ||= GmailAuth.new(
+        client_id: @config.gmail_client_id,
+        client_secret: @config.gmail_client_secret,
+        token_path: @config.gmail_token_path,
+        now: @now
+      )
+    end
+
+    def gmail_mailer
+      @gmail_mailer ||= GmailMailer.new(
+        auth: gmail_auth,
         from: @config.email_from,
-        host: @config.smtp_host,
-        port: @config.smtp_port,
         logger: @logger
       )
     end

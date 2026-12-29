@@ -46,12 +46,13 @@ COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 
 RUN chmod +x /app/bin/canvas-report /usr/local/bin/entrypoint.sh \
     && useradd --create-home --uid 1000 app \
-    && mkdir -p /config \
-    && chown -R app:app /app /config
+    && mkdir -p /config /data \
+    && chown -R app:app /app /config /data
 
 ENV BUNDLE_PATH="/usr/local/bundle" \
     BUNDLE_WITHOUT="development:test" \
     CONFIG_PATH="/config/config.yml" \
+    GMAIL_TOKEN_PATH="/data/gmail_token.json" \
     CRON="0 16 * * 1-5" \
     TZ="America/Chicago"
 

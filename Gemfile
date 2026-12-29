@@ -3,6 +3,8 @@
 source "https://rubygems.org"
 
 gem "dotenv", "~> 3.1"
+gem "google-apis-gmail_v1", "~> 0.44"
+gem "googleauth", "~> 1.11"
 gem "mail", "~> 2.8"
 
 group :development, :test do
