@@ -12,7 +12,9 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on:
+      - ubuntu-latest
+      - self-hosted
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -31,7 +33,9 @@ jobs:
 
   build-and-push:
     needs: test
-    runs-on: ubuntu-latest
+    runs-on:
+      - ubuntu-latest
+      - self-hosted
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
