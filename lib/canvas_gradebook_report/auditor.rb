@@ -42,19 +42,12 @@ module CanvasGradebookReport
       raise CanvasError, "Configured student '#{label}' not found in Canvas observees (available: #{available})"
     end
 
+    def active_grading_period_start(period_starts, current_time = @now.call)
+      GradingPeriodFilter.active_configured_start(period_starts, current_time)
+    end
+
     def select_active_grading_period(raw_periods, current_time = @now.call)
-      periods = Array(raw_periods).map { |p| build_grading_period(p) }
-      return nil if periods.empty?
-
-      in_window = periods.select { |p| period_contains?(p, current_time) }
-      open_in_window = in_window.reject(&:is_closed)
-      return open_in_window.first unless open_in_window.empty?
-      return in_window.first unless in_window.empty?
-
-      open_periods = periods.reject(&:is_closed)
-      return most_recent_period(open_periods, current_time) unless open_periods.empty?
-
-      most_recent_period(periods, current_time)
+      GradingPeriodFilter.select_active_period(raw_periods, current_time)
     end
 
     private
@@ -81,57 +74,46 @@ module CanvasGradebookReport
 
     def audit_student(observee, student_config)
       student_id = observee["id"].to_i
-      student_name = observee["name"].to_s
       generated_at = @now.call
-      courses = active_courses_for(student_id)
+      configured_cutoff = active_grading_period_start(student_config.grading_period_starts, generated_at)
+      buckets = { flagged: [], clean: [], disabled: [], excluded: [] }
 
-      flagged = []
-      clean = []
-      disabled = []
-      excluded = []
-
-      courses.each do |course|
-        process_course(
-          course: course,
-          student_id: student_id,
-          student_config: student_config,
-          current_time: generated_at,
-          flagged: flagged,
-          clean: clean,
-          disabled: disabled,
-          excluded: excluded
-        )
+      active_courses_for(student_id, generated_at).each do |course|
+        process_course(course: course, student_id: student_id, student_config: student_config,
+                       current_time: generated_at, configured_cutoff: configured_cutoff, buckets: buckets)
       end
 
       Models::StudentReport.new(
         student_id: student_id,
-        student_name: student_name,
+        student_name: observee["name"].to_s,
         student_config: student_config,
         generated_at: generated_at,
-        flagged_assignments: sort_flagged(flagged),
-        clean_courses: clean.sort_by { |c| c.name.downcase },
-        disabled_courses: disabled.sort_by { |c| c.name.downcase },
-        excluded_courses: excluded.sort_by { |c| c.name.downcase }
+        grading_period_since: configured_cutoff,
+        flagged_assignments: sort_flagged(buckets[:flagged]),
+        clean_courses: buckets[:clean].sort_by { |c| c.name.downcase },
+        disabled_courses: buckets[:disabled].sort_by { |c| c.name.downcase },
+        excluded_courses: buckets[:excluded].sort_by { |c| c.name.downcase }
       )
     end
 
-    def process_course(course:, student_id:, student_config:, current_time:, flagged:, clean:, disabled:, excluded:)
+    def process_course(course:, student_id:, student_config:, current_time:, configured_cutoff:, buckets:)
       ctx = course_context(course, student_id)
 
       if Config.course_excluded?(course_id: ctx[:id], course_name: ctx[:name], patterns: student_config.exclude_courses)
-        excluded << build_course_summary(ctx: ctx, period_title: nil, status: :excluded, reason: "Excluded by config")
+        buckets[:excluded] << build_course_summary(ctx: ctx, period_title: nil, status: :excluded,
+                                                   reason: "Excluded by config")
         return
       end
 
       grades_check = check_grades_tab(ctx[:id])
       unless grades_check[:enabled]
-        disabled << build_course_summary(ctx: ctx, period_title: nil, status: :grades_disabled,
-                                         reason: grades_check[:reason])
+        buckets[:disabled] << build_course_summary(ctx: ctx, period_title: nil, status: :grades_disabled,
+                                                   reason: grades_check[:reason])
         return
       end
 
       audit_enabled_course(ctx: ctx, student_id: student_id, student_config: student_config,
-                           current_time: current_time, flagged: flagged, clean: clean, disabled: disabled)
+                           current_time: current_time, configured_cutoff: configured_cutoff, buckets: buckets)
     end
 
     def course_context(course, student_id)
@@ -145,34 +127,49 @@ module CanvasGradebookReport
       }
     end
 
-    def audit_enabled_course(ctx:, student_id:, student_config:, current_time:, flagged:, clean:, disabled:)
+    def audit_enabled_course(ctx:, student_id:, student_config:, current_time:, configured_cutoff:, buckets:)
       active_period = select_active_grading_period(@client.course_grading_periods(ctx[:id]), current_time)
+      cutoff_time = configured_cutoff || active_period&.start_date
+
       submissions = fetch_submissions(ctx[:id], student_id, active_period&.id)
       if submissions == :forbidden
-        disabled << build_course_summary(ctx: ctx, period_title: active_period&.title, status: :grades_disabled,
-                                         reason: "Submissions access forbidden (HTTP 403)")
+        buckets[:disabled] << build_course_summary(ctx: ctx, period_title: active_period&.title,
+                                                   status: :grades_disabled,
+                                                   reason: "Submissions access forbidden (HTTP 403)")
         return
       end
 
       course_flagged = extract_flagged_assignments(
         submissions: submissions,
-        course_id: ctx[:id],
-        course_name: ctx[:name],
-        gradebook_url: ctx[:gradebook_url],
-        target_scores: student_config.target_scores
+        ctx: ctx,
+        target_scores: student_config.target_scores,
+        cutoff_time: cutoff_time
       )
 
       if course_flagged.empty?
-        clean << build_course_summary(ctx: ctx, period_title: active_period&.title, status: :checked, reason: nil)
+        buckets[:clean] << build_course_summary(ctx: ctx, period_title: active_period&.title,
+                                                status: :checked, reason: nil)
       else
-        flagged.concat(course_flagged)
+        buckets[:flagged].concat(course_flagged)
       end
     end
 
-    def active_courses_for(student_id)
+    def active_courses_for(student_id, current_time = @now.call)
       @client.student_courses(student_id).reject do |course|
-        course["access_restricted_by_date"] == true || course["name"].to_s.strip.empty?
+        inactive_course?(course, current_time)
       end
+    end
+
+    def inactive_course?(course, current_time)
+      return true if course["access_restricted_by_date"] == true
+      return true if course["name"].to_s.strip.empty?
+      return true if course["workflow_state"].to_s == "completed"
+
+      course_end = parse_time(course["end_at"])
+      return true if course_end && course_end < current_time
+
+      term_end = parse_time(course.dig("term", "end_at"))
+      !term_end.nil? && term_end < current_time
     end
 
     def check_grades_tab(course_id)
@@ -192,42 +189,51 @@ module CanvasGradebookReport
       :forbidden
     end
 
-    def extract_flagged_assignments(submissions:, course_id:, course_name:, gradebook_url:, target_scores:)
+    def extract_flagged_assignments(submissions:, ctx:, target_scores:, cutoff_time: nil)
       submissions.filter_map do |submission|
         build_flagged_assignment(
           submission: submission,
-          course_id: course_id,
-          course_name: course_name,
-          gradebook_url: gradebook_url,
-          target_scores: target_scores
+          ctx: ctx,
+          target_scores: target_scores,
+          cutoff_time: cutoff_time
         )
       end
     end
 
-    def build_flagged_assignment(submission:, course_id:, course_name:, gradebook_url:, target_scores:)
+    def build_flagged_assignment(submission:, ctx:, target_scores:, cutoff_time: nil)
       assignment = submission["assignment"]
       return nil unless eligible_assignment?(submission, assignment)
+      return nil if GradingPeriodFilter.before_cutoff?(submission, assignment, cutoff_time)
 
-      is_missing = submission["missing"] == true
       score = submission["score"].nil? ? nil : Float(submission["score"])
-      score_matches = !score.nil? && matches_target_score?(score, target_scores)
-      return nil unless is_missing || score_matches
+      return nil unless flagged_submission?(submission, score, target_scores)
 
-      fallback_url = "#{@config.canvas_url}/courses/#{course_id}/assignments/#{assignment["id"]}"
       Models::FlaggedAssignment.new(
-        course_id: course_id,
-        course_name: course_name,
-        gradebook_url: gradebook_url,
+        course_id: ctx[:id],
+        course_name: ctx[:name],
+        gradebook_url: ctx[:gradebook_url],
         assignment_id: assignment["id"].to_i,
         assignment_name: assignment["name"].to_s.strip,
-        assignment_url: assignment["html_url"] || fallback_url,
+        assignment_url: assignment_url_for(ctx[:id], assignment),
         score: score,
         points_possible: Float(assignment["points_possible"]),
-        due_at: parse_time(assignment["due_at"]),
+        due_at: due_time_for(submission, assignment),
         submitted_at: parse_time(submission["submitted_at"]),
         status_labels: derive_status_labels(submission),
         workflow_state: submission["workflow_state"].to_s
       )
+    end
+
+    def flagged_submission?(submission, score, target_scores)
+      submission["missing"] == true || (!score.nil? && matches_target_score?(score, target_scores))
+    end
+
+    def assignment_url_for(course_id, assignment)
+      assignment["html_url"] || "#{@config.canvas_url}/courses/#{course_id}/assignments/#{assignment["id"]}"
+    end
+
+    def due_time_for(submission, assignment)
+      parse_time(submission["cached_due_date"]) || parse_time(assignment["due_at"])
     end
 
     def eligible_assignment?(submission, assignment)
@@ -276,38 +282,8 @@ module CanvasGradebookReport
       )
     end
 
-    def build_grading_period(raw)
-      Models::GradingPeriod.new(
-        id: raw["id"].to_i,
-        title: raw["title"].to_s,
-        start_date: parse_time(raw["start_date"]),
-        end_date: parse_time(raw["end_date"]),
-        is_closed: raw["is_closed"] == true
-      )
-    end
-
-    def period_contains?(period, time)
-      after_start = period.start_date.nil? || time >= period.start_date
-      before_end = period.end_date.nil? || time <= period.end_date
-      after_start && before_end
-    end
-
-    def most_recent_period(periods, current_time)
-      started = periods.select { |p| p.start_date && p.start_date <= current_time }
-      return started.max_by(&:start_date) unless started.empty?
-
-      with_start = periods.select(&:start_date)
-      return with_start.min_by(&:start_date) unless with_start.empty?
-
-      periods.first
-    end
-
     def parse_time(value)
-      return nil if value.nil? || value.to_s.strip.empty?
-
-      Time.parse(value.to_s)
-    rescue ArgumentError
-      nil
+      GradingPeriodFilter.parse_time(value)
     end
 
     def inspect_observee(observee)
@@ -317,7 +293,7 @@ module CanvasGradebookReport
       exclude_patterns = matched_config ? matched_config.exclude_courses : @config.exclude_courses
       current_time = @now.call
 
-      courses = active_courses_for(student_id).map do |course|
+      courses = active_courses_for(student_id, current_time).map do |course|
         inspect_course(course, exclude_patterns, current_time)
       end
 

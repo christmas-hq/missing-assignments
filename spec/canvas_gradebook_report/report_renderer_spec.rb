@@ -11,7 +11,8 @@ RSpec.describe CanvasGradebookReport::ReportRenderer do
       id: 777,
       target_scores: [0.0, 1.0],
       recipients: ["parent@example.com"],
-      exclude_courses: []
+      exclude_courses: [],
+      grading_period_starts: [Date.new(2026, 10, 14)]
     )
   end
 
@@ -62,6 +63,7 @@ RSpec.describe CanvasGradebookReport::ReportRenderer do
       student_name: "Alex Student",
       student_config: student_config,
       generated_at: Time.utc(2026, 12, 27, 22, 0, 0),
+      grading_period_since: Time.new(2026, 10, 14, 0, 0, 0),
       flagged_assignments: [flagged_item],
       clean_courses: [clean_course],
       disabled_courses: [disabled_course],
@@ -86,6 +88,7 @@ RSpec.describe CanvasGradebookReport::ReportRenderer do
     it "renders an escaped HTML table with clickable links and separate course sections" do
       html = renderer.render_html(report)
 
+      expect(html).to include("Since Oct 14, 2026")
       expect(html).to include("Algebra &amp; &lt;Math&gt;")
       expect(html).to include('href="https://school.instructure.com/courses/101/grades/777"')
       expect(html).to include('href="https://school.instructure.com/courses/101/assignments/1001"')
@@ -106,14 +109,12 @@ RSpec.describe CanvasGradebookReport::ReportRenderer do
     it "produces clean plain text without Markdown or HTML syntax" do
       text = renderer.render_text(report)
 
+      expect(text).to include("Grading Period Since: Oct 14, 2026")
       expect(text).to include("FLAGGED ASSIGNMENTS (1):")
       expect(text).to include("Gradebook: https://school.instructure.com/courses/101/grades/777")
       expect(text).to include("OTHER CHECKED COURSES (NO FLAGGED ASSIGNMENTS):")
       expect(text).to include("COURSES WITH GRADES DISABLED OR UNAVAILABLE:")
-      expect(text).not_to include("**")
-      expect(text).not_to include("](")
-      expect(text).not_to include("<a ")
-      expect(text).not_to include("<table")
+      expect(text).not_to match(/\*\*|\]\(|<a |<table/)
     end
   end
 

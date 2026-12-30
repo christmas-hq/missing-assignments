@@ -47,8 +47,14 @@ module CanvasGradebookReport
       lines = []
       lines << "## #{report.student_name} — Canvas Gradebook Report"
       lines << ""
+      since_part = if report.grading_period_since
+                     " | Grading period since: #{format_short_date(report.grading_period_since)}"
+                   else
+                     ""
+                   end
       lines << "Generated: #{format_timestamp(report.generated_at)} | " \
-               "Criteria: scores `#{format_target_scores(report.student_config.target_scores)}` or `Missing`"
+               "Criteria: scores `#{format_target_scores(report.student_config.target_scores)}` or `Missing`" \
+               "#{since_part}"
       lines << ""
 
       if report.all_clear?
@@ -90,12 +96,14 @@ module CanvasGradebookReport
     private
 
     def text_header_lines(report)
-      [
+      lines = [
         "#{report.student_name} — Canvas Gradebook Report",
         "Generated: #{format_timestamp(report.generated_at)}",
-        "Criteria: Score in [#{format_target_scores(report.student_config.target_scores)}] or marked Missing",
-        ""
+        "Criteria: Score in [#{format_target_scores(report.student_config.target_scores)}] or marked Missing"
       ]
+      lines << "Grading Period Since: #{format_short_date(report.grading_period_since)}" if report.grading_period_since
+      lines << ""
+      lines
     end
 
     def append_text_flagged_section(lines, report)
@@ -155,13 +163,18 @@ module CanvasGradebookReport
 
     def html_header(report)
       criteria = "Score in [#{format_target_scores(report.student_config.target_scores)}] or marked Missing"
+      since_html = if report.grading_period_since
+                     " &middot; Since #{esc(format_short_date(report.grading_period_since))}"
+                   else
+                     ""
+                   end
       <<~HTML
         <!DOCTYPE html>
         <html>
         <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1f2937; line-height: 1.5; max-width: 860px; margin: 0 auto; padding: 16px;">
           <h2 style="margin: 0 0 4px 0; font-size: 20px; color: #111827;">#{esc(report.student_name)} — Canvas Gradebook Report</h2>
           <p style="margin: 0 0 16px 0; font-size: 13px; color: #6b7280;">
-            Generated #{esc(format_timestamp(report.generated_at))} &middot; Criteria: #{esc(criteria)}
+            Generated #{esc(format_timestamp(report.generated_at))} &middot; Criteria: #{esc(criteria)}#{since_html}
           </p>
       HTML
     end
@@ -329,6 +342,10 @@ module CanvasGradebookReport
       return "—" unless time
 
       time.getlocal.strftime("%b %-d, %Y %-I:%M %p")
+    end
+
+    def format_short_date(time)
+      time ? time.getlocal.strftime("%b %-d, %Y") : "—"
     end
 
     def format_target_scores(scores)

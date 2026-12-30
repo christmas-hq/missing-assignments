@@ -29,7 +29,8 @@ RSpec.describe CanvasGradebookReport::Auditor do
       { "id" => 102, "name" => "Biology" },
       { "id" => 103, "name" => "Student Hub" },
       { "id" => 104, "name" => "Homeroom" },
-      { "id" => 105, "name" => "", "access_restricted_by_date" => true }
+      { "id" => 105, "name" => "", "access_restricted_by_date" => true },
+      { "id" => 106, "name" => "Old 2024 Math", "term" => { "end_at" => "2025-05-30T00:00:00Z" } }
     ]
   end
 
@@ -139,6 +140,34 @@ RSpec.describe CanvasGradebookReport::Auditor do
             }
           },
           {
+            "score" => 0.0,
+            "missing" => false,
+            "excused" => false,
+            "graded_at" => "2026-08-28T14:42:32Z",
+            "workflow_state" => "graded",
+            "assignment" => {
+              "id" => 1007,
+              "name" => "Undated Q1 Leak",
+              "points_possible" => 10.0,
+              "due_at" => nil,
+              "created_at" => "2026-08-28T14:02:34Z",
+              "published" => true
+            }
+          },
+          {
+            "score" => 0.0,
+            "missing" => true,
+            "excused" => false,
+            "workflow_state" => "unsubmitted",
+            "assignment" => {
+              "id" => 1008,
+              "name" => "Q1 Assignment Leaked Into Q2",
+              "points_possible" => 10.0,
+              "due_at" => "2026-10-07T15:10:00Z",
+              "published" => true
+            }
+          },
+          {
             "score" => 9.5,
             "missing" => false,
             "excused" => false,
@@ -195,6 +224,40 @@ RSpec.describe CanvasGradebookReport::Auditor do
       expect(report.disabled_courses.map(&:name)).to eq(["Student Hub"])
       expect(report.disabled_courses.first.reason).to eq("Grades tab is hidden")
       expect(report.excluded_courses.map(&:name)).to eq(["Homeroom"])
+    end
+
+    def default_term_submissions
+      [
+        {
+          "score" => 0.0, "missing" => true, "excused" => false, "workflow_state" => "unsubmitted",
+          "assignment" => { "id" => 2002, "name" => "2024 Old Missing Work", "points_possible" => 10.0,
+                            "due_at" => "2024-02-29T21:30:00Z", "published" => true }
+        },
+        {
+          "score" => 0.0, "missing" => true, "excused" => false, "workflow_state" => "unsubmitted",
+          "assignment" => { "id" => 2003, "name" => "Current Period Missing Lab", "points_possible" => 10.0,
+                            "due_at" => "2026-11-10T05:59:00Z", "published" => true }
+        }
+      ]
+    end
+
+    it "filters prior-year Default Term assignments when grading_period_starts is configured" do
+      dated_config = CanvasGradebookReport::Config.new(
+        {
+          "canvas" => { "url" => "https://school.instructure.com", "exclude_courses" => ["Homeroom"],
+                        "grading_period_starts" => %w[2026-08-12 2026-10-14 2027-01-06] },
+          "email" => { "default_recipients" => ["parent@example.com"] },
+          "students" => [{ "name" => "Alex Student" }]
+        },
+        env: {}
+      )
+      allow(client).to receive(:student_submissions)
+        .with(102, student_id: 777, grading_period_id: nil).and_return(default_term_submissions)
+
+      report = described_class.new(client: client, config: dated_config, now: -> { fixed_now }).audit_all.first
+      bio_flagged = report.flagged_assignments.select { |item| item.course_id == 102 }.map(&:assignment_name)
+      expect(bio_flagged).to eq(["Current Period Missing Lab"])
+      expect(report.grading_period_since.strftime("%Y-%m-%d")).to eq("2026-10-14")
     end
 
     it "raises CanvasError listing available observees when configured student is not found" do

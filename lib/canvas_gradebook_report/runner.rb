@@ -96,6 +96,11 @@ module CanvasGradebookReport
       @output.puts "[OK] Canvas session login succeeded as #{user["name"]} (id: #{user["id"]})"
 
       auditor = Auditor.new(client: client, config: @config, now: @now)
+      unless @config.grading_period_starts.empty?
+        active_start = auditor.active_grading_period_start(@config.grading_period_starts)
+        starts_list = @config.grading_period_starts.map(&:iso8601).join(", ")
+        @output.puts "Grading period starts: #{starts_list} (active cutoff: #{active_start.strftime("%Y-%m-%d")})"
+      end
       info = auditor.inspect_account
       print_account_inspection(info)
       true

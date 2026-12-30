@@ -7,7 +7,7 @@ A lightweight, Dockerized Ruby program for NAS deployment (e.g., UGREEN DXP2800 
 - **No Canvas API Token Required**: Authenticates via Canvas's `/login/canvas` web session form using pure Ruby `Net::HTTP` + cookies, then queries Canvas's `/api/v1` JSON endpoints directly (handling Canvas's `while(1);` cookie-auth prefix and `Link`-header pagination).
 - **Accurate Gradebook Auditing**:
   - Supports one or more observed students (matched by ID or name).
-  - Scopes submissions to each course's active grading period (falling back to all active-term assignments if a course does not use grading periods).
+  - Scopes submissions to each course's active grading period and enforces a grading-period start cutoff (via configurable `grading_period_starts` in `YYYY-MM-DD` format and/or Canvas's active grading period `start_date`) so prior nine-weeks and prior-year assignments never leak into reports.
   - Flags assignments whose numeric score matches configured `target_scores` (default `0` or `1`) **or** whose Canvas `missing` flag is `true` (even if ungraded).
   - Automatically excludes `excused` items, unpublished assignments, and `0`-point informational items.
   - Detects courses where the **Grades** tab is hidden/disabled and lists them separately instead of reporting them as having zero issues.
@@ -31,7 +31,7 @@ cp config.yml.example config/config.yml
 cp .env.example .env
 ```
 
-- **`config/config.yml`**: Canvas URL, default `target_scores`, optional `exclude_courses`, email recipients, and `students` list (each student can override `target_scores`, `recipients`, and `exclude_courses`).
+- **`config/config.yml`**: Canvas URL, default `target_scores`, `grading_period_starts` (`YYYY-MM-DD` dates defining when each grading period begins), optional `exclude_courses`, email recipients, and `students` list (each student can override `target_scores`, `grading_period_starts`, `recipients`, and `exclude_courses`).
 - **`.env`**: Secrets and runtime settings (`CANVAS_USERNAME`, `CANVAS_PASSWORD`, `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `CRON`, `TZ`, `PUID`, `PGID`, `GHCR_OWNER`).
 
 ---

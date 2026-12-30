@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "date"
 require "uri"
 require "yaml"
 
@@ -14,9 +15,9 @@ module CanvasGradebookReport
       "config.yml"
     ].freeze
 
-    StudentConfig = Data.define(:name, :id, :target_scores, :recipients, :exclude_courses)
+    StudentConfig = Data.define(:name, :id, :target_scores, :recipients, :exclude_courses, :grading_period_starts)
 
-    attr_reader :canvas_url, :target_scores, :exclude_courses,
+    attr_reader :canvas_url, :target_scores, :exclude_courses, :grading_period_starts,
                 :default_recipients, :email_from, :subject_prefix, :students,
                 :canvas_username, :canvas_password,
                 :gmail_client_id, :gmail_client_secret, :gmail_token_path,
@@ -26,7 +27,7 @@ module CanvasGradebookReport
       resolved_path = resolve_config_path(config_path, env)
       raise ConfigError, "Configuration file not found: #{resolved_path}" unless File.exist?(resolved_path)
 
-      raw = YAML.safe_load_file(resolved_path, aliases: false)
+      raw = YAML.safe_load_file(resolved_path, permitted_classes: [Date], aliases: false)
       raise ConfigError, "Configuration file #{resolved_path} must contain a YAML mapping" unless raw.is_a?(Hash)
 
       new(raw, env: env, config_path: resolved_path)
@@ -105,6 +106,7 @@ module CanvasGradebookReport
       @canvas_url = normalize_url(section["url"])
       @target_scores = parse_scores(section["target_scores"] || DEFAULT_TARGET_SCORES)
       @exclude_courses = Array(section["exclude_courses"]).compact
+      @grading_period_starts = parse_grading_period_starts(section["grading_period_starts"])
     end
 
     def parse_email_section(section)
@@ -139,13 +141,19 @@ module CanvasGradebookReport
 
       scores = entry.key?("target_scores") ? parse_scores(entry["target_scores"]) : @target_scores
       excludes = @exclude_courses + Array(entry["exclude_courses"]).compact
+      period_starts = if entry.key?("grading_period_starts")
+                        parse_grading_period_starts(entry["grading_period_starts"])
+                      else
+                        @grading_period_starts
+                      end
 
       StudentConfig.new(
         name: name,
         id: id,
         target_scores: scores,
         recipients: recipients,
-        exclude_courses: excludes
+        exclude_courses: excludes,
+        grading_period_starts: period_starts
       )
     rescue ArgumentError
       raise ConfigError, "Student entry ##{idx} has invalid numeric id: #{entry["id"].inspect}"
@@ -172,6 +180,29 @@ module CanvasGradebookReport
       list.map { |v| Float(v) }.uniq
     rescue ArgumentError, TypeError
       raise ConfigError, "target_scores must contain numeric values: #{values.inspect}"
+    end
+
+    def parse_grading_period_starts(values)
+      return [] if values.nil?
+
+      unless values.is_a?(Array)
+        raise ConfigError, "grading_period_starts must be a list of YYYY-MM-DD dates: #{values.inspect}"
+      end
+
+      values.map { |value| parse_iso_date(value) }.uniq.sort
+    end
+
+    def parse_iso_date(value)
+      return value if value.is_a?(Date) && !value.is_a?(DateTime)
+
+      str = value.to_s.strip
+      unless str.match?(/\A\d{4}-\d{2}-\d{2}\z/)
+        raise ConfigError, "Invalid grading_period_starts date #{value.inspect} (expected YYYY-MM-DD)"
+      end
+
+      Date.iso8601(str)
+    rescue Date::Error
+      raise ConfigError, "Invalid grading_period_starts date #{value.inspect} (expected valid YYYY-MM-DD)"
     end
 
     def normalize_recipients(values)

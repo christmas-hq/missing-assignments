@@ -51,6 +51,7 @@ module CanvasGradebookReport
       :student_name,
       :student_config,
       :generated_at,
+      :grading_period_since,
       :flagged_assignments,
       :clean_courses,
       :disabled_courses,

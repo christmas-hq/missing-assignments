@@ -9,7 +9,8 @@ RSpec.describe CanvasGradebookReport::Config do
       "canvas" => {
         "url" => "https://school.instructure.com///",
         "target_scores" => [0, 1],
-        "exclude_courses" => ["Homeroom", "/Advisory/i", 999]
+        "exclude_courses" => ["Homeroom", "/Advisory/i", 999],
+        "grading_period_starts" => %w[2026-10-14 2026-08-12 2027-01-06]
       },
       "email" => {
         "default_recipients" => ["parent@example.com"],
@@ -45,6 +46,7 @@ RSpec.describe CanvasGradebookReport::Config do
 
       expect(config.canvas_url).to eq("https://school.instructure.com")
       expect(config.target_scores).to eq([0.0, 1.0])
+      expect(config.grading_period_starts).to eq([Date.new(2026, 8, 12), Date.new(2026, 10, 14), Date.new(2027, 1, 6)])
       expect(config.subject_prefix).to eq("[Grades]")
       expect(config.gmail_token_path).to eq("/tmp/gmail_token.json")
     end
@@ -69,6 +71,12 @@ RSpec.describe CanvasGradebookReport::Config do
         .to raise_error(CanvasGradebookReport::ConfigError, /http\(s\) URL/)
     end
 
+    it "raises ConfigError on invalid grading_period_starts format" do
+      valid_raw["canvas"]["grading_period_starts"] = ["10/14/2026"]
+      expect { described_class.new(valid_raw, env: env) }
+        .to raise_error(CanvasGradebookReport::ConfigError, /YYYY-MM-DD/)
+    end
+
     it "raises ConfigError when a student has no recipients and no default_recipients" do
       valid_raw["email"]["default_recipients"] = []
       expect { described_class.new(valid_raw, env: env) }
@@ -77,14 +85,25 @@ RSpec.describe CanvasGradebookReport::Config do
   end
 
   describe ".load" do
-    it "loads configuration from a YAML file" do
+    it "loads configuration from a YAML file including unquoted YYYY-MM-DD dates" do
       Tempfile.create(["config", ".yml"]) do |file|
-        file.write(YAML.dump(valid_raw))
+        file.write(<<~YAML)
+          canvas:
+            url: https://school.instructure.com
+            grading_period_starts:
+              - 2026-08-12
+              - 2026-10-14
+          email:
+            default_recipients:
+              - parent@example.com
+          students:
+            - name: Alex Student
+        YAML
         file.flush
 
         config = described_class.load(config_path: file.path, env: env)
         expect(config.canvas_url).to eq("https://school.instructure.com")
-        expect(config.students.length).to eq(2)
+        expect(config.grading_period_starts).to eq([Date.new(2026, 8, 12), Date.new(2026, 10, 14)])
       end
     end
 
